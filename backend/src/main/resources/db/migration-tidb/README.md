@@ -27,4 +27,6 @@ number** here. Test it against TiDB (`docker run -d -p 4001:4000 pingcap/tidb:v8
   `tidb_enable_check_constraint` is ON when the table is created. Do not rely on them; the app validates input itself.
 - `DESC` index parts are accepted but stored ascending (TiDB can still scan the index backwards).
 - Version history table `flyway_schema_history` is created by Flyway; the first row is V15 "tidb full schema".
+- Isolation: run the app at READ COMMITTED on TiDB (`SPRING_DATASOURCE_HIKARI_TRANSACTION_ISOLATION=TRANSACTION_READ_COMMITTED`,
+  see `backend/README.md`), otherwise plain reads after a `FOR UPDATE` see a stale snapshot and concurrent limits/tag writes break.
 - Switching an existing database between the two folders is not possible: pick one per database.
