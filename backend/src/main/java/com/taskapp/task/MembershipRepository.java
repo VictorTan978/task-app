@@ -44,11 +44,11 @@ public class MembershipRepository {
     }
 
     /**
-     * S lock on the membership row (exact primary key). Empty when the user is not a member; that answer is a 404 and
+     * Lock on the membership row (exact primary key; FOR UPDATE because TiDB rejects shared locks). Empty when the user is not a member; that answer is a 404 and
      * the transaction ends at once.
      */
     public Optional<Long> shareMember(long listId, long userId) {
-        return jdbc.sql("SELECT user_id FROM list_members WHERE list_id = ? AND user_id = ? FOR SHARE")
+        return jdbc.sql("SELECT user_id FROM list_members WHERE list_id = ? AND user_id = ? FOR UPDATE")
                 .params(listId, userId)
                 .query(Long.class)
                 .optional();

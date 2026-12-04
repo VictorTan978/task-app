@@ -30,9 +30,10 @@ import com.taskapp.task.DeadlockRetry;
  * <p>
  * Per due reminder, two steps:
  * <ol>
- * <li><b>Claim</b>, one short transaction. Locks in the order every other writer uses: the user's row FOR SHARE, the
- * task's row FOR SHARE, then the reminder row {@code FOR UPDATE SKIP LOCKED} (so a second instance that picked the
- * same reminder skips it, and the task or account writers, who lock task then reminder, never wait in a cycle). If it
+ * <li><b>Claim</b>, one short transaction. Locks in the order every other writer uses: the user's row, the
+ * task's row, then the reminder row, all FOR UPDATE (TiDB rejects FOR SHARE and ignores SKIP LOCKED, so neither is
+ * used: a second instance that picked the same reminder waits, then finds it no longer PENDING and does nothing; the
+ * task or account writers, who lock task then reminder, never wait in a cycle). If it
  * is still due and PENDING: a reminder 1 hour or more late, or whose task is gone, Done, or whose user left the list,
  * becomes SKIPPED (nothing is created); otherwise the notification is inserted (once: {@code notified_at} is set in
  * the same transaction) and, when an email is allowed (account active, email verified, "Reminder emails" on), the
@@ -130,16 +131,16 @@ public class ReminderProcessor {
     }
 
     private Outgoing claim(Candidate candidate, Instant now) {
-        if (!exists("SELECT 1 FROM users WHERE id = ? FOR SHARE", candidate.userId())) {
+        if (!exists("SELECT 1 FROM users WHERE id = ? FOR UPDATE", candidate.userId())) {
             return null;
         }
         // The task may be gone (then so is the reminder, by cascade); the lock only keeps writers out of the way.
-        jdbc.query("SELECT 1 FROM tasks WHERE id = ? FOR SHARE", rs -> {
+        jdbc.query("SELECT 1 FROM tasks WHERE id = ? FOR UPDATE", rs -> {
         }, candidate.taskId());
         record Locked(Instant fireAt, int attempts, boolean notified) {
         }
         Locked reminder = jdbc.query("SELECT fire_at, attempts, notified_at FROM reminders WHERE id = ?"
-                + " AND status = 'PENDING' AND next_attempt_at <= ? FOR UPDATE SKIP LOCKED",
+                + " AND status = 'PENDING' AND next_attempt_at <= ? FOR UPDATE",
                 rs -> rs.next() ? new Locked(ReminderTimes.fromDb(rs.getObject(1, LocalDateTime.class)),
                         rs.getInt(2), rs.getObject(3) != null) : null,
                 candidate.id(), ReminderTimes.toDb(now));
