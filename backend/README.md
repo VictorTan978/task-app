@@ -98,7 +98,7 @@ in the test settings) and call `ReminderProcessor.runOnce()` with a fixed clock.
 ## Deploy to Render
 
 Layout: the backend runs as a Render **Docker web service** (`backend/Dockerfile`), the frontend as a Render
-**Static Site**, the database is an **external MySQL 8** (Aiven, TiDB Serverless, ...) reached over SSL. The
+**Static Site**, the database is an **external MySQL-compatible database** (MySQL 8 such as Aiven, or TiDB Cloud Starter, see below) reached over SSL. The
 Blueprint is `render.yaml` at the repository root (New > Blueprint in the Render dashboard; Render asks for every
 variable marked `sync: false`). Never commit real values.
 
@@ -112,6 +112,8 @@ your backend's real URL.
 | Variable | Required | Value |
 |---|---|---|
 | `DB_URL` | yes | `jdbc:mysql://<host>:<port>/taskapp?sslMode=REQUIRED&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true` (keep the time zone parameters) |
+| `SPRING_FLYWAY_LOCATIONS` | TiDB only | `classpath:db/migration-tidb` (the TiDB-compatible migrations, see `src/main/resources/db/migration-tidb/README.md`). Leave it unset (not empty) for MySQL |
+| `SPRING_DATASOURCE_HIKARI_TRANSACTION_ISOLATION` | TiDB only, **required** | `TRANSACTION_READ_COMMITTED` (see "TiDB Cloud Starter"). Leave it unset for MySQL |
 | `DB_USERNAME` | yes | the restricted app user (`taskapp_app`, see SQL below) |
 | `DB_PASSWORD` | yes | its password |
 | `DB_MIGRATION_USERNAME` | yes | the migration user (`taskapp`), used by Flyway at startup |
@@ -128,6 +130,28 @@ your backend's real URL.
 `REQUIRE_HTTPS` stays at its default (`true`): Render terminates TLS and sends `X-Forwarded-Proto`, which the app
 trusts from Render's private network. `GET /api/health` is exempt from the HTTPS redirect, so Render's health check
 works.
+
+### TiDB Cloud Starter
+
+- Set `SPRING_FLYWAY_LOCATIONS=classpath:db/migration-tidb`: the MySQL migrations contain statements TiDB rejects.
+  Every new migration needs a TiDB twin with the same version number in that folder.
+- `DB_URL`: `jdbc:mysql://<gateway>.tidbcloud.com:4000/taskapp?sslMode=VERIFY_IDENTITY&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true`
+  (port 4000, TLS is mandatory).
+- TiDB Cloud prefixes user names with a per-cluster prefix (e.g. `2abc123.root`): use the full prefixed name in
+  `DB_USERNAME` and `DB_MIGRATION_USERNAME`.
+- **Set `SPRING_DATASOURCE_HIKARI_TRANSACTION_ISOLATION=TRANSACTION_READ_COMMITTED`. Without it the app is not
+  safe under concurrency on TiDB.** The code locks a parent row (`SELECT ... FOR UPDATE` on the list, user, ...) and then
+  decides with plain reads (counts for the 50-list, 20-member, 20-pending-invite and 200-tag limits, "does this tag /
+  link exist"). On MySQL REPEATABLE READ the read view is created at the first plain read, i.e. after the lock, so
+  those reads see everything committed before the lock was granted. TiDB's REPEATABLE READ is snapshot isolation whose
+  snapshot is taken at `BEGIN`: only locking reads see newer data, so the second transaction counts a stale state and
+  both succeed (limits exceeded, duplicate `tags.uk_tags_list_name`, FK errors on `task_tags`, accept racing cancel).
+  At READ COMMITTED every TiDB statement reads the latest committed data (locking reads behave the same), which
+  restores the MySQL behaviour. Side effect: a transaction no longer reads from a single snapshot (e.g. a list page
+  and its total count can differ by a concurrent write). MySQL needs no change; do not set it there (the lock design
+  assumes REPEATABLE READ gap-lock behaviour). Verified by `lists-stress` and `sharing-stress` e2e on TiDB v8.5.1.
+- In the TiDB SQL Editor run the statements one at a time (it executes the selected/current statement, not a whole script).
+- CHECK constraints are not enforced by TiDB unless `tidb_enable_check_constraint` is ON.
 
 ### Create the database and the two users
 

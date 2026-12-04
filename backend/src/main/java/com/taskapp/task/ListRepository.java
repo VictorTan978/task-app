@@ -42,11 +42,12 @@ public interface ListRepository extends JpaRepository<TaskList, Long> {
     long countTasks(@Param("listId") long listId);
 
     /**
-     * S lock on the user's row: taken first by every transaction that writes a list's tasks or tags or deletes a
+     * Lock on the user's row: taken first by every transaction that writes a list's tasks or tags or deletes a
      * list, so account deletion (X lock on the same row, then the cascade) waits for them instead of deadlocking.
-     * Empty when the account is gone.
+     * Empty when the account is gone. FOR UPDATE, not FOR SHARE: TiDB rejects shared locks (error 1235); callers
+     * take these rows in ascending id, so the stronger lock cannot deadlock them.
      */
-    @Query(value = "SELECT id FROM users WHERE id = :userId FOR SHARE", nativeQuery = true)
+    @Query(value = "SELECT id FROM users WHERE id = :userId FOR UPDATE", nativeQuery = true)
     Optional<Long> shareUser(@Param("userId") long userId);
 
     /** X lock on the user's row: serialises creating lists (the 50-list limit). Empty when the account is gone. */
@@ -60,8 +61,11 @@ public interface ListRepository extends JpaRepository<TaskList, Long> {
     @Query(value = "SELECT id FROM lists WHERE id = :listId FOR UPDATE", nativeQuery = true)
     Optional<Long> lockList(@Param("listId") long listId);
 
-    /** S lock on the list's row: a task insert waits for a delete of the list in progress. */
-    @Query(value = "SELECT id FROM lists WHERE id = :listId FOR SHARE", nativeQuery = true)
+    /**
+     * Lock on the list's row: a task insert waits for a delete of the list in progress. FOR UPDATE, not FOR SHARE
+     * (TiDB rejects shared locks): field-only writers of one list now queue instead of running side by side.
+     */
+    @Query(value = "SELECT id FROM lists WHERE id = :listId FOR UPDATE", nativeQuery = true)
     Optional<Long> shareList(@Param("listId") long listId);
 
     /** Row count: 0 when the list is not the owner's (or gone). Never an optimistic-lock exception. */

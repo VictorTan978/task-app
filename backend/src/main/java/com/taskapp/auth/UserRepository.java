@@ -8,14 +8,12 @@ import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import com.taskapp.security.Role;
 
-import jakarta.persistence.LockModeType;
 
 /**
  * Lookups compare with the column collation (utf8mb4_0900_ai_ci, see V4): case- and accent-insensitive,
@@ -42,8 +40,7 @@ public interface UserRepository extends JpaRepository<User, Long> {
      * Loads the user and locks its row ({@code SELECT ... FOR UPDATE}) until the transaction ends. Writes of a user's
      * connections take this lock first (see {@link UserConnectionRepository}).
      */
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select u from User u where u.id = :id")
+    @Query(value = "SELECT * FROM users WHERE id = :id FOR UPDATE", nativeQuery = true)
     Optional<User> findByIdForUpdate(@Param("id") long id);
 
     /**
@@ -51,8 +48,7 @@ public interface UserRepository extends JpaRepository<User, Long> {
      * locks the acting admin and the target together, always in the same order, so two actions can't deadlock.
      * Missing ids are simply absent from the result.
      */
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select u from User u where u.id in :ids order by u.id")
+    @Query(value = "SELECT * FROM users WHERE id IN (:ids) ORDER BY id FOR UPDATE", nativeQuery = true)
     List<User> findAllByIdForUpdate(@Param("ids") Collection<Long> ids);
 
     /** Sets the zone only if the user has none yet (one atomic statement). Row count 1 = it was set now. */

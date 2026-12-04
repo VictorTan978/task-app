@@ -6,12 +6,9 @@ import java.util.List;
 import java.util.Optional;
 
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
-
-import jakarta.persistence.LockModeType;
 
 /**
  * Access goes through the task's list: a task is the user's when they are a member of its list (V11; V10: when its
@@ -47,8 +44,8 @@ public interface TaskRepository extends JpaRepository<Task, Long>, TaskSearchRep
      * completion decides on the committed status (two completions of a repeating task create one copy) and never
      * writes a stale row back.
      */
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select t from Task t where t.id = :id and t.listId = :listId and t.deletedAt is null")
+    @Query(value = "SELECT * FROM tasks WHERE id = :id AND list_id = :listId AND deleted_at IS NULL FOR UPDATE",
+            nativeQuery = true)
     Optional<Task> findByIdAndListId(@Param("id") long id, @Param("listId") long listId);
 
     /** The live task in this list, read without a lock (the anchor of a {@code sort=manual} cursor). */
@@ -72,8 +69,8 @@ public interface TaskRepository extends JpaRepository<Task, Long>, TaskSearchRep
     int setPosition(@Param("id") long id, @Param("position") long position);
 
     /** Like {@link #findByIdAndListId} but for a task in the trash (restore, delete forever). */
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select t from Task t where t.id = :id and t.listId = :listId and t.deletedAt is not null")
+    @Query(value = "SELECT * FROM tasks WHERE id = :id AND list_id = :listId AND deleted_at IS NOT NULL FOR UPDATE",
+            nativeQuery = true)
     Optional<Task> findTrashedByIdAndListId(@Param("id") long id, @Param("listId") long listId);
 
     /** Moves the task to the trash. Row count 0 when it already is there. Caller holds the task row. */
@@ -122,13 +119,13 @@ public interface TaskRepository extends JpaRepository<Task, Long>, TaskSearchRep
      * The live tasks of {@code ids} that are in one of {@code listIds}, read FOR UPDATE in ascending id (the last step
      * of the lock order; one statement, so the rows are always locked in the same order by every bulk call).
      */
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select t from Task t where t.id in :ids and t.listId in :listIds and t.deletedAt is null order by t.id")
+    @Query(value = "SELECT * FROM tasks WHERE id IN (:ids) AND list_id IN (:listIds) AND deleted_at IS NULL"
+            + " ORDER BY id FOR UPDATE", nativeQuery = true)
     List<Task> lockLive(@Param("ids") Collection<Long> ids, @Param("listIds") Collection<Long> listIds);
 
     /** Like {@link #lockLive} for trashed tasks. */
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select t from Task t where t.id in :ids and t.listId in :listIds and t.deletedAt is not null order by t.id")
+    @Query(value = "SELECT * FROM tasks WHERE id IN (:ids) AND list_id IN (:listIds) AND deleted_at IS NOT NULL"
+            + " ORDER BY id FOR UPDATE", nativeQuery = true)
     List<Task> lockTrashed(@Param("ids") Collection<Long> ids, @Param("listIds") Collection<Long> listIds);
 
     /** Moves these (locked) tasks to the trash in one statement. Returns how many changed. */
