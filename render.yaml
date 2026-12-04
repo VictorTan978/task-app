@@ -27,6 +27,9 @@ services:
         sync: false
       - key: DB_MIGRATION_PASSWORD
         sync: false
+      # TiDB only: classpath:db/migration-tidb (TiDB-compatible migrations). Do not set (not even empty) for plain MySQL.
+      - key: SPRING_FLYWAY_LOCATIONS
+        sync: false
       # Outgoing email (SMTP provider).
       - key: MAIL_HOST
         sync: false

@@ -98,7 +98,7 @@ in the test settings) and call `ReminderProcessor.runOnce()` with a fixed clock.
 ## Deploy to Render
 
 Layout: the backend runs as a Render **Docker web service** (`backend/Dockerfile`), the frontend as a Render
-**Static Site**, the database is an **external MySQL 8** (Aiven, TiDB Serverless, ...) reached over SSL. The
+**Static Site**, the database is an **external MySQL-compatible database** (MySQL 8 such as Aiven, or TiDB Cloud Starter, see below) reached over SSL. The
 Blueprint is `render.yaml` at the repository root (New > Blueprint in the Render dashboard; Render asks for every
 variable marked `sync: false`). Never commit real values.
 
@@ -112,6 +112,7 @@ your backend's real URL.
 | Variable | Required | Value |
 |---|---|---|
 | `DB_URL` | yes | `jdbc:mysql://<host>:<port>/taskapp?sslMode=REQUIRED&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true` (keep the time zone parameters) |
+| `SPRING_FLYWAY_LOCATIONS` | TiDB only | `classpath:db/migration-tidb` (the TiDB-compatible migrations, see `src/main/resources/db/migration-tidb/README.md`). Leave it unset (not empty) for MySQL |
 | `DB_USERNAME` | yes | the restricted app user (`taskapp_app`, see SQL below) |
 | `DB_PASSWORD` | yes | its password |
 | `DB_MIGRATION_USERNAME` | yes | the migration user (`taskapp`), used by Flyway at startup |
@@ -128,6 +129,17 @@ your backend's real URL.
 `REQUIRE_HTTPS` stays at its default (`true`): Render terminates TLS and sends `X-Forwarded-Proto`, which the app
 trusts from Render's private network. `GET /api/health` is exempt from the HTTPS redirect, so Render's health check
 works.
+
+### TiDB Cloud Starter
+
+- Set `SPRING_FLYWAY_LOCATIONS=classpath:db/migration-tidb`: the MySQL migrations contain statements TiDB rejects.
+  Every new migration needs a TiDB twin with the same version number in that folder.
+- `DB_URL`: `jdbc:mysql://<gateway>.tidbcloud.com:4000/taskapp?sslMode=VERIFY_IDENTITY&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true`
+  (port 4000, TLS is mandatory).
+- TiDB Cloud prefixes user names with a per-cluster prefix (e.g. `2abc123.root`): use the full prefixed name in
+  `DB_USERNAME` and `DB_MIGRATION_USERNAME`.
+- In the TiDB SQL Editor run the statements one at a time (it executes the selected/current statement, not a whole script).
+- CHECK constraints are not enforced by TiDB unless `tidb_enable_check_constraint` is ON.
 
 ### Create the database and the two users
 
